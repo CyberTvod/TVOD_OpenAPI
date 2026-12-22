@@ -13,7 +13,7 @@
 //3. 新增字段为 0 时，主程序的行为须与新增之前一致
 //4. 每次新增后 SOURCE_VERSION 加 1
 //************************************************************************************************//
-#define SOURCE_VERSION 15
+#define SOURCE_VERSION 16
 #define SOURCE_ENTRY "source_api"
 
 #define SOURCE_TITLELEN 128
@@ -27,6 +27,7 @@
 #define SOURCE_QRLEN 512
 #define SOURCE_KEYLEN 128
 #define SOURCE_COVERLEN 512
+#define SOURCE_CHATLEN 128
 
 //搜索结果的类型，决定选中后的处理方式
 #define ITEM_PARSE 0//由本插件的 pParse 解析
@@ -62,7 +63,9 @@ typedef struct _EO_SOURCEINFO
 	PSOURCEPART pPart;
 	int nPartNum;
 	int nPart;//链接所指分集的序号，从 0 开始
-	long long aReserve[16];//预留，须为 0
+	int bLive;//直播，16 版新增：无总时长，不可跳转和下载，中断后由主程序重新调用 pPlay 获取地址。应仅含一个分集，szID 为固定的直播间标识
+	int nReserve;//预留，须为 0
+	long long aReserve[15];//预留，须为 0
 }SOURCEINFO, *PSOURCEINFO;
 
 //搜索结果条目：单个视频或整部剧集
@@ -81,6 +84,17 @@ typedef struct _EO_SOURCEITEM
 	int nKind;//ITEM_PARSE、ITEM_TORRENT、ITEM_MEDIA 或 ITEM_PAGE
 	long long aReserve[16];//预留，须为 0
 }SOURCEITEM, *PSOURCEITEM;
+
+//直播分区，16 版新增
+typedef struct _EO_SOURCEAREA
+{
+	wchar_t szID[SOURCE_NAMELEN];//分区标识，由插件定义，主程序原样传给 pLiveList
+	wchar_t szParent[SOURCE_NAMELEN];//上级分区的标识；空字符串表示一级分区
+	wchar_t szName[SOURCE_NAMELEN];
+	int bLogin;//登录后才显示，例如 关注
+	int nReserve;//预留，须为 0
+	long long aReserve[16];//预留，须为 0
+}SOURCEAREA, *PSOURCEAREA;
 
 //清晰度
 typedef struct _EO_SOURCEFORMAT
@@ -103,7 +117,9 @@ typedef struct _EO_SOURCEPLAY
 	long long lDeadline;//地址失效时间，Unix 时间戳（秒）；0 表示不失效
 	SOURCEFORMAT aFormat[MAX_SOURCEFORMAT];//该分集的全部清晰度
 	int nFormatNum;
-	long long aReserve[16];//预留，须为 0
+	int bLiveEnd;//16 版新增：pPlay 返回 0 时有效，1 表示直播已结束，主程序不再重新连接；0 表示暂时失败，主程序将继续重试
+	int nReserve;//预留，须为 0
+	long long aReserve[15];//预留，须为 0
 }SOURCEPLAY, *PSOURCEPLAY;
 
 //账号信息
@@ -143,6 +159,25 @@ typedef struct _EO_SOURCEDOWN
 //增量返回搜索结果，适用于聚合多个站点的来源。每次须传入截至当前的完整结果，后一次替换前一次；pItem 的所有权转移给主程序，由其调用 pFreeData 释放
 typedef void (*SOURCEPUSH)(void *pUser, PSOURCEITEM pItem, int nNum);
 
+//弹幕接收，16 版新增
+typedef struct _EO_SOURCECHAT
+{
+	volatile long bStop;//主程序置 1 请求停止
+	int nReserve;//预留，须为 0
+	void (*pPush)(void *pUser, const wchar_t *szText, unsigned int uColor);//提交一条弹幕。uColor 为 0xRRGGBB
+	void *pUser;//调用 pPush 时原样传入
+	long long aReserve[16];//预留，须为 0
+}SOURCECHAT, *PSOURCECHAT;
+
+//视频弹幕，16 版新增
+typedef struct _EO_SOURCELINE
+{
+	wchar_t szText[SOURCE_CHATLEN];
+	int nTime;//在视频中出现的位置，毫秒
+	unsigned int uColor;//0xRRGGBB
+	long long aReserve[4];//预留，须为 0
+}SOURCELINE, *PSOURCELINE;
+
 //涉及网络的函数为同步阻塞调用，主程序在后台线程中执行，可能并发调用
 //返回 1 表示成功；返回 0 表示失败，并将可直接显示给用户的原因写入 szError（长度 SOURCE_ERRORLEN）
 typedef struct _EO_SOURCEAPI
@@ -176,7 +211,15 @@ typedef struct _EO_SOURCEAPI
 	int nOrder;//排列次序，数值小者在前。30 以下保留给内置来源，插件须为 30 及以上
 	const wchar_t *const *pLoginWay;//扫码方式名称，例如 微信、QQ，以 NULL 结尾；仅一种方式时可为 NULL
 	int (*pPage)(const SOURCEINFO *pInfo, int nPart, wchar_t *szUrl);//生成第 nPart 集的网页地址并写入 szUrl（长度 SOURCE_URLLEN），不得访问网络；无对应网页时返回 0。可为 NULL
-	void *aReserve[32];//预留，须为 NULL
+	//直播页，16 版新增。两个函数均提供时，主程序显示直播页，并将 szName 列入直播来源供用户选择；均可为 NULL
+	int (*pLiveArea)(PSOURCEAREA *ppArea, int *pNum, wchar_t *szError);//获取全部分区，由 pFreeData 释放。按显示次序排列，首个 bLogin 为 0 的一级分区为默认分区
+	int (*pLiveList)(const wchar_t *szArea, const wchar_t *szKey, int nPage, PSOURCEITEM *ppItem, int *pNum, int *pMore, wchar_t *szError);//获取一页正在直播的直播间，由 pFreeData 释放。szKey 非空时为搜索，忽略 szArea；nPage 从 1 开始；szLink 由本插件的 pParse 解析
+	//直播弹幕，16 版新增，均可为 NULL。szID 为直播间的分集标识
+	int (*pChat)(const wchar_t *szID, PSOURCECHAT pChat, wchar_t *szError);//接收弹幕，直至 bStop 置 1 或连接中断时返回。曾成功连接返回 1；主程序在中断后重新调用
+	int (*pChatSend)(const wchar_t *szID, const wchar_t *szText, wchar_t *szError);//以当前账号发送一条弹幕
+	//视频弹幕，16 版新增，可为 NULL。获取包含 nTime（毫秒）的一段弹幕，由 pFreeData 释放，次序不限。*pFrom 至 *pTo（毫秒，不含）为该段覆盖的时间范围，不得短于 1 秒；该段没有弹幕时返回 1，并将 *pNum 置 0
+	int (*pDanmaku)(const wchar_t *szID, int nTime, PSOURCELINE *ppLine, int *pNum, int *pFrom, int *pTo, wchar_t *szError);
+	void *aReserve[27];//预留，须为 NULL
 }SOURCEAPI, *PSOURCEAPI;
 
 typedef const SOURCEAPI *(*SOURCEENTRY)(void);
