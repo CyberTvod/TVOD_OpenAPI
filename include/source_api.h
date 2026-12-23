@@ -13,7 +13,7 @@
 //3. 新增字段为 0 时，主程序的行为须与新增之前一致
 //4. 每次新增后 SOURCE_VERSION 加 1
 //************************************************************************************************//
-#define SOURCE_VERSION 16
+#define SOURCE_VERSION 17
 #define SOURCE_ENTRY "source_api"
 
 #define SOURCE_TITLELEN 128
@@ -28,12 +28,14 @@
 #define SOURCE_KEYLEN 128
 #define SOURCE_COVERLEN 512
 #define SOURCE_CHATLEN 128
+#define SOURCE_OWNERLEN 32
 
 //搜索结果的类型，决定选中后的处理方式
 #define ITEM_PARSE 0//由本插件的 pParse 解析
 #define ITEM_TORRENT 1//磁力链接或种子文件，由 BT 引擎播放
 #define ITEM_MEDIA 2//视频或音频文件地址，直接播放
 #define ITEM_PAGE 3//网页地址，由识别该链接的插件播放；无插件识别时使用浏览器打开
+#define ITEM_OWNER 4//发布者，17 版新增，选中后通过 pList 显示其作品。szTitle 为名称，szOwner 为来源对发布者的称呼，例如 UP 主，szMeta 为粉丝数等附加信息，szCover 为头像，szOwnerID 必填，szLink 留空
 
 //扫码登录状态
 #define LOGIN_WAIT 0//等待扫码
@@ -81,14 +83,15 @@ typedef struct _EO_SOURCEITEM
 	wchar_t szScore[SOURCE_SCORELEN];//评分，直接显示；空字符串表示无
 	int bPoster;//封面为竖版海报
 	int bSeries;//包含多个分集，选中后先显示分集列表
-	int nKind;//ITEM_PARSE、ITEM_TORRENT、ITEM_MEDIA 或 ITEM_PAGE
-	long long aReserve[16];//预留，须为 0
+	int nKind;//ITEM_PARSE、ITEM_TORRENT、ITEM_MEDIA、ITEM_PAGE 或 ITEM_OWNER
+	wchar_t szOwnerID[SOURCE_OWNERLEN];//17 版新增：发布者标识，由插件定义，主程序原样传给 pList。非空时可点击发布者名称查看其作品；空字符串表示不支持
+	long long aReserve[8];//预留，须为 0
 }SOURCEITEM, *PSOURCEITEM;
 
-//直播分区，16 版新增
+//分类，16 版新增。用于直播页的分区和发现页的分类
 typedef struct _EO_SOURCEAREA
 {
-	wchar_t szID[SOURCE_NAMELEN];//分区标识，由插件定义，主程序原样传给 pLiveList
+	wchar_t szID[SOURCE_NAMELEN];//分区标识，由插件定义，主程序原样传给 pLiveList 或 pList
 	wchar_t szParent[SOURCE_NAMELEN];//上级分区的标识；空字符串表示一级分区
 	wchar_t szName[SOURCE_NAMELEN];
 	int bLogin;//登录后才显示，例如 关注
@@ -178,6 +181,51 @@ typedef struct _EO_SOURCELINE
 	long long aReserve[4];//预留，须为 0
 }SOURCELINE, *PSOURCELINE;
 
+//播放栏按钮的图标，17 版新增
+#define TOOLICON_NONE 0//显示 szName
+#define TOOLICON_LIKE 1//点赞
+#define TOOLICON_COIN 2//投币
+#define TOOLICON_STAR 3//收藏
+
+//播放栏按钮，17 版新增。绘制、排布和选项面板由主程序负责
+typedef struct _EO_SOURCETOOL
+{
+	wchar_t szID[SOURCE_NAMELEN];//标识，由插件定义，主程序原样传给 pToolPress。同一按钮的标识不随状态改变
+	wchar_t szParent[SOURCE_NAMELEN];//所属按钮的标识，该项显示在其选项面板中；空字符串表示播放栏上的按钮
+	wchar_t szName[SOURCE_NAMELEN];
+	wchar_t szText[SOURCE_MARKLEN];//显示在图标之后，例如点赞数；空字符串表示无
+	int nIcon;//TOOLICON_NONE 往下，仅用于播放栏上的按钮
+	int bOn;//已点赞、已收藏等，高亮显示
+	int bLogin;//须登录后使用，未登录时点击显示登录面板
+	int bOff;//当前不可用，不响应点击
+	long long aReserve[16];//预留，须为 0
+}SOURCETOOL, *PSOURCETOOL;
+
+//点击按钮时的信息，17 版新增
+typedef struct _EO_SOURCEPRESS
+{
+	const wchar_t *szTool;//SOURCETOOL 的 szID
+	int bOn;//点击后应为的状态，例如 1 为点赞，0 为取消点赞
+	int nTime;//当前播放位置，毫秒
+	int nWatch;//该分集本次已播放的时长，秒，不含暂停和跳过的部分
+	int bPaused;//处于暂停状态
+	const wchar_t *szToken;//人机验证的结果；NULL 表示未经验证
+	long long aReserve[16];//预留，须为 0
+}SOURCEPRESS, *PSOURCEPRESS;
+
+//人机验证页，17 版新增。主程序在播放窗口上显示该页面，由用户完成验证
+//页面完成验证后调用 TVOD.done(结果)，放弃时调用 TVOD.done('')
+#define SOURCE_VERIFY 2//pToolPress 的返回值，表示须先完成人机验证
+typedef struct _EO_SOURCEVERIFY
+{
+	wchar_t szUrl[SOURCE_URLLEN];//页面地址，用于确定页面所属的网站，其内容使用 pPage，不会请求该地址
+	char *pPage;//页面内容，UTF-8，由 pFreeData 释放
+	char *pCookie;//页面所需的 Cookie，UTF-8，格式为 名称=值; 名称=值，由 pFreeData 释放；可为 NULL。仅用于该页面，不会保存
+	wchar_t szDomain[SOURCE_NAMELEN];//Cookie 所属的域名，例如 .example.com
+	wchar_t szAgent[256];//User-Agent；空字符串表示使用默认值
+	long long aReserve[16];//预留，须为 0
+}SOURCEVERIFY, *PSOURCEVERIFY;
+
 //涉及网络的函数为同步阻塞调用，主程序在后台线程中执行，可能并发调用
 //返回 1 表示成功；返回 0 表示失败，并将可直接显示给用户的原因写入 szError（长度 SOURCE_ERRORLEN）
 typedef struct _EO_SOURCEAPI
@@ -219,7 +267,16 @@ typedef struct _EO_SOURCEAPI
 	int (*pChatSend)(const wchar_t *szID, const wchar_t *szText, wchar_t *szError);//以当前账号发送一条弹幕
 	//视频弹幕，16 版新增，可为 NULL。获取包含 nTime（毫秒）的一段弹幕，由 pFreeData 释放，次序不限。*pFrom 至 *pTo（毫秒，不含）为该段覆盖的时间范围，不得短于 1 秒；该段没有弹幕时返回 1，并将 *pNum 置 0
 	int (*pDanmaku)(const wchar_t *szID, int nTime, PSOURCELINE *ppLine, int *pNum, int *pFrom, int *pTo, wchar_t *szError);
-	void *aReserve[27];//预留，须为 NULL
+	//发现页，17 版新增，均可为 NULL。两个函数均提供时，主程序显示发现页，并将 szName 列入其来源供用户选择
+	int (*pListArea)(PSOURCEAREA *ppArea, int *pNum, wchar_t *szError);//获取全部分类，由 pFreeData 释放。规则与 pLiveArea 相同
+	//获取一页视频，由 pFreeData 释放。szOwnerID 非空时为该发布者的作品，按发布时间从新到旧排列，忽略 szArea；仅支持发布者作品时，可只提供本函数
+	//szFrom 为空字符串时获取第一页，否则为上一页返回的 szNext。szNext（长度 SOURCE_KEYLEN）为下一页的标识，由插件定义；空字符串表示没有下一页
+	int (*pList)(const wchar_t *szArea, const wchar_t *szOwnerID, const wchar_t *szFrom, PSOURCEITEM *ppItem, int *pNum, wchar_t *szNext, wchar_t *szError);
+	//播放栏按钮，17 版新增，两项须同时提供，均可为 NULL。szID 为分集标识，不用于直播
+	int (*pTool)(const wchar_t *szID, PSOURCETOOL *ppTool, int *pNum, wchar_t *szError);//获取按钮及其当前状态，由 pFreeData 释放。开始播放、登录状态改变和 pToolPress 返回后调用。没有按钮时返回 1，并将 *pNum 置 0
+	int (*pToolPress)(const wchar_t *szID, const SOURCEPRESS *pPress, PSOURCEVERIFY pVerify, wchar_t *szError);//执行按钮的操作，仅在用户点击后调用。网站要求人机验证时填写 pVerify 并返回 SOURCE_VERIFY，用户完成验证后，主程序以相同的 szTool 和验证结果再次调用
+	int (*pDanmakuSend)(const wchar_t *szID, int nTime, const wchar_t *szText, wchar_t *szError);//17 版新增，可为 NULL。以当前账号在 nTime（毫秒）处发送一条视频弹幕
+	void *aReserve[22];//预留，须为 NULL
 }SOURCEAPI, *PSOURCEAPI;
 
 typedef const SOURCEAPI *(*SOURCEENTRY)(void);
