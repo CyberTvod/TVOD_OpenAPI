@@ -13,7 +13,7 @@
 //3. 新增字段为 0 时，主程序的行为须与新增之前一致
 //4. 每次新增后 SOURCE_VERSION 加 1
 //************************************************************************************************//
-#define SOURCE_VERSION 17
+#define SOURCE_VERSION 18
 #define SOURCE_ENTRY "source_api"
 
 #define SOURCE_TITLELEN 128
@@ -29,6 +29,7 @@
 #define SOURCE_COVERLEN 512
 #define SOURCE_CHATLEN 128
 #define SOURCE_OWNERLEN 32
+#define SOURCE_REVIEWLEN 512
 
 //搜索结果的类型，决定选中后的处理方式
 #define ITEM_PARSE 0//由本插件的 pParse 解析
@@ -43,6 +44,19 @@
 #define LOGIN_OK 2//登录成功
 #define LOGIN_EXPIRED 3//二维码已过期
 #define LOGIN_FAILED 4//登录失败，原因写入 szError
+
+//剧集显示页的样式，18 版新增
+#define STYLE_LIST 0//1.0：左侧为封面和清晰度，右侧为分集列表
+#define STYLE_SERIES 1//2.0：竖版海报、标签、简介、分段的选集按钮和剧评，整页滚动
+
+//剧集的标签，18 版新增：热度、集数、题材等，用于 2.0 显示页
+typedef struct _EO_SOURCETAG
+{
+	wchar_t szText[SOURCE_MARKLEN * 2];
+	int bHot;//以主题色突出显示，例如 评分、热度
+	int nReserve;//预留，须为 0
+	long long aReserve[4];//预留，须为 0
+}SOURCETAG, *PSOURCETAG;
 
 //分集：多分段视频中的一段，或合集中的一个视频
 typedef struct _EO_SOURCEPART
@@ -66,8 +80,15 @@ typedef struct _EO_SOURCEINFO
 	int nPartNum;
 	int nPart;//链接所指分集的序号，从 0 开始
 	int bLive;//直播，16 版新增：无总时长，不可跳转和下载，中断后由主程序重新调用 pPlay 获取地址。应仅含一个分集，szID 为固定的直播间标识
-	int nReserve;//预留，须为 0
-	long long aReserve[15];//预留，须为 0
+	int bShort;//短剧，沿用原预留位：手机竖屏上下滑切换分集，一集放完自动下一集。须为 0 或 1
+	//以下 18 版新增，用于 2.0 显示页，nStyle 为 STYLE_LIST 时忽略。指针均可为 NULL，由 pFreeInfo 一并释放
+	int nStyle;//显示页的样式，STYLE_LIST 或 STYLE_SERIES。直播不使用 2.0
+	int nTagNum;
+	PSOURCETAG pTag;//标签，按显示次序排列，建议不超过 8 个
+	wchar_t *pIntro;//简介，可包含换行
+	wchar_t *pPoster;//竖版海报地址，宽高比 3:4，通过 pGetData 获取；为 NULL 时使用 szCover
+	wchar_t *pReview;//剧评的标识，原样传给 pReview；为 NULL 时不显示剧评
+	long long aReserve[10];//预留，须为 0
 }SOURCEINFO, *PSOURCEINFO;
 
 //搜索结果条目：单个视频或整部剧集
@@ -122,7 +143,8 @@ typedef struct _EO_SOURCEPLAY
 	int nFormatNum;
 	int bLiveEnd;//16 版新增：pPlay 返回 0 时有效，1 表示直播已结束，主程序不再重新连接；0 表示暂时失败，主程序将继续重试
 	int nReserve;//预留，须为 0
-	long long aReserve[15];//预留，须为 0
+	char szDecrypt[72];//18 版新增：CENC 内容密钥（小写 hex），空表示未加密；主程序以 mpv 的 decryption_key 解密
+	long long aReserve[6];//预留，须为 0
 }SOURCEPLAY, *PSOURCEPLAY;
 
 //账号信息
@@ -226,6 +248,19 @@ typedef struct _EO_SOURCEVERIFY
 	long long aReserve[16];//预留，须为 0
 }SOURCEVERIFY, *PSOURCEVERIFY;
 
+//剧评，18 版新增
+typedef struct _EO_SOURCEREVIEW
+{
+	wchar_t szName[SOURCE_NAMELEN];//用户名称
+	wchar_t szCover[SOURCE_COVERLEN];//头像地址，通过 pGetData 获取
+	wchar_t szScore[SOURCE_SCORELEN];//评分，例如 9 分；空字符串表示未评分
+	wchar_t szTime[SOURCE_NAMELEN];//发布时间，例如 3天前
+	wchar_t szText[SOURCE_REVIEWLEN];
+	int nLike;//点赞数
+	int nReserve;//预留，须为 0
+	long long aReserve[16];//预留，须为 0
+}SOURCEREVIEW, *PSOURCEREVIEW;
+
 //涉及网络的函数为同步阻塞调用，主程序在后台线程中执行，可能并发调用
 //返回 1 表示成功；返回 0 表示失败，并将可直接显示给用户的原因写入 szError（长度 SOURCE_ERRORLEN）
 typedef struct _EO_SOURCEAPI
@@ -276,7 +311,12 @@ typedef struct _EO_SOURCEAPI
 	int (*pTool)(const wchar_t *szID, PSOURCETOOL *ppTool, int *pNum, wchar_t *szError);//获取按钮及其当前状态，由 pFreeData 释放。开始播放、登录状态改变和 pToolPress 返回后调用。没有按钮时返回 1，并将 *pNum 置 0
 	int (*pToolPress)(const wchar_t *szID, const SOURCEPRESS *pPress, PSOURCEVERIFY pVerify, wchar_t *szError);//执行按钮的操作，仅在用户点击后调用。网站要求人机验证时填写 pVerify 并返回 SOURCE_VERIFY，用户完成验证后，主程序以相同的 szTool 和验证结果再次调用
 	int (*pDanmakuSend)(const wchar_t *szID, int nTime, const wchar_t *szText, wchar_t *szError);//17 版新增，可为 NULL。以当前账号在 nTime（毫秒）处发送一条视频弹幕
-	void *aReserve[22];//预留，须为 NULL
+	//短信登录，18 版新增。仅用于已支持扫码登录的插件，两项须同时提供，不支持时均填 NULL
+	int (*pSmsSend)(const wchar_t *szPhone, wchar_t *szKey, int *pRetry, wchar_t *szError);//发送验证码，成功后写入本轮编号 szKey（长度 SOURCE_KEYLEN）。*pRetry 为再次发送前须等待的秒数，失败时也可填写
+	int (*pSmsLogin)(const wchar_t *szKey, const wchar_t *szCode, wchar_t *szError);//核验本轮验证码，确认账号并保存登录凭据后返回 1
+	//剧评的一页，18 版新增，可为 NULL。szKey 为 SOURCEINFO 的 pReview；szFrom 为空字符串表示第一页，否则为上一页写入 szNext 的内容。szNext（长度 SOURCE_KEYLEN）留空表示没有下一页，*pTotal 为剧评总数，未知时填 0。结果由 pFreeData 释放
+	int (*pReview)(const wchar_t *szKey, const wchar_t *szFrom, PSOURCEREVIEW *ppItem, int *pNum, int *pTotal, wchar_t *szNext, wchar_t *szError);
+	void *aReserve[19];//预留，须为 NULL
 }SOURCEAPI, *PSOURCEAPI;
 
 typedef const SOURCEAPI *(*SOURCEENTRY)(void);
