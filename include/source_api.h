@@ -13,7 +13,7 @@
 //3. 新增字段为 0 时，主程序的行为须与新增之前一致
 //4. 每次新增后 SOURCE_VERSION 加 1
 //************************************************************************************************//
-#define SOURCE_VERSION 18
+#define SOURCE_VERSION 19
 #define SOURCE_ENTRY "source_api"
 
 #define SOURCE_TITLELEN 128
@@ -88,7 +88,9 @@ typedef struct _EO_SOURCEINFO
 	wchar_t *pIntro;//简介，可包含换行
 	wchar_t *pPoster;//竖版海报地址，宽高比 3:4，通过 pGetData 获取；为 NULL 时使用 szCover
 	wchar_t *pReview;//剧评的标识，原样传给 pReview；为 NULL 时不显示剧评
-	long long aReserve[10];//预留，须为 0
+	int bNoQuality;//没有清晰度可选，19 版新增：主程序不显示清晰度，也不为此提前调用 pPlay。须为 0 或 1
+	int nReserve;//预留，须为 0
+	long long aReserve[9];//预留，须为 0
 }SOURCEINFO, *PSOURCEINFO;
 
 //搜索结果条目：单个视频或整部剧集
@@ -142,7 +144,7 @@ typedef struct _EO_SOURCEPLAY
 	SOURCEFORMAT aFormat[MAX_SOURCEFORMAT];//该分集的全部清晰度
 	int nFormatNum;
 	int bLiveEnd;//16 版新增：pPlay 返回 0 时有效，1 表示直播已结束，主程序不再重新连接；0 表示暂时失败，主程序将继续重试
-	int nReserve;//预留，须为 0
+	int bWeb;//19 版新增：1 表示该分集只能由网站自己的网页播放器播放，主程序调用 pWeb 获取网页并在播放区内显示，忽略其余字段。不用于直播。须为 0 或 1
 	char szDecrypt[72];//18 版新增：CENC 内容密钥（小写 hex），空表示未加密；主程序以 mpv 的 decryption_key 解密
 	long long aReserve[6];//预留，须为 0
 }SOURCEPLAY, *PSOURCEPLAY;
@@ -235,13 +237,15 @@ typedef struct _EO_SOURCEPRESS
 	long long aReserve[16];//预留，须为 0
 }SOURCEPRESS, *PSOURCEPRESS;
 
-//人机验证页，17 版新增。主程序在播放窗口上显示该页面，由用户完成验证
+//网页，17 版新增，用于人机验证页；19 版起也用于 pWeb 返回的播放页
+//人机验证页：主程序在播放窗口上显示该页面，由用户完成验证
 //页面完成验证后调用 TVOD.done(结果)，放弃时调用 TVOD.done('')
 #define SOURCE_VERIFY 2//pToolPress 的返回值，表示须先完成人机验证
+#define SOURCE_RELOAD 3//pToolPress 的返回值，19 版新增，表示播放地址已改变，例如更换了线路。主程序重新调用 pPlay，从当前位置继续播放
 typedef struct _EO_SOURCEVERIFY
 {
 	wchar_t szUrl[SOURCE_URLLEN];//页面地址，用于确定页面所属的网站，其内容使用 pPage，不会请求该地址
-	char *pPage;//页面内容，UTF-8，由 pFreeData 释放
+	char *pPage;//页面内容，UTF-8，由 pFreeData 释放。用于 pWeb 时填 NULL，直接打开 szUrl
 	char *pCookie;//页面所需的 Cookie，UTF-8，格式为 名称=值; 名称=值，由 pFreeData 释放；可为 NULL。仅用于该页面，不会保存
 	wchar_t szDomain[SOURCE_NAMELEN];//Cookie 所属的域名，例如 .example.com
 	wchar_t szAgent[256];//User-Agent；空字符串表示使用默认值
@@ -308,15 +312,17 @@ typedef struct _EO_SOURCEAPI
 	//szFrom 为空字符串时获取第一页，否则为上一页返回的 szNext。szNext（长度 SOURCE_KEYLEN）为下一页的标识，由插件定义；空字符串表示没有下一页
 	int (*pList)(const wchar_t *szArea, const wchar_t *szOwnerID, const wchar_t *szFrom, PSOURCEITEM *ppItem, int *pNum, wchar_t *szNext, wchar_t *szError);
 	//播放栏按钮，17 版新增，两项须同时提供，均可为 NULL。szID 为分集标识，不用于直播
-	int (*pTool)(const wchar_t *szID, PSOURCETOOL *ppTool, int *pNum, wchar_t *szError);//获取按钮及其当前状态，由 pFreeData 释放。开始播放、登录状态改变和 pToolPress 返回后调用。没有按钮时返回 1，并将 *pNum 置 0
-	int (*pToolPress)(const wchar_t *szID, const SOURCEPRESS *pPress, PSOURCEVERIFY pVerify, wchar_t *szError);//执行按钮的操作，仅在用户点击后调用。网站要求人机验证时填写 pVerify 并返回 SOURCE_VERIFY，用户完成验证后，主程序以相同的 szTool 和验证结果再次调用
+	int (*pTool)(const wchar_t *szID, PSOURCETOOL *ppTool, int *pNum, wchar_t *szError);//获取按钮及其当前状态，由 pFreeData 释放。打开分集、登录状态改变和 pToolPress 返回后调用，打开分集时可能与 pPlay 同时执行。没有按钮时返回 1，并将 *pNum 置 0
+	int (*pToolPress)(const wchar_t *szID, const SOURCEPRESS *pPress, PSOURCEVERIFY pVerify, wchar_t *szError);//执行按钮的操作，仅在用户点击后调用。网站要求人机验证时填写 pVerify 并返回 SOURCE_VERIFY，用户完成验证后，主程序以相同的 szTool 和验证结果再次调用。播放地址因此改变时返回 SOURCE_RELOAD
 	int (*pDanmakuSend)(const wchar_t *szID, int nTime, const wchar_t *szText, wchar_t *szError);//17 版新增，可为 NULL。以当前账号在 nTime（毫秒）处发送一条视频弹幕
 	//短信登录，18 版新增。仅用于已支持扫码登录的插件，两项须同时提供，不支持时均填 NULL
 	int (*pSmsSend)(const wchar_t *szPhone, wchar_t *szKey, int *pRetry, wchar_t *szError);//发送验证码，成功后写入本轮编号 szKey（长度 SOURCE_KEYLEN）。*pRetry 为再次发送前须等待的秒数，失败时也可填写
 	int (*pSmsLogin)(const wchar_t *szKey, const wchar_t *szCode, wchar_t *szError);//核验本轮验证码，确认账号并保存登录凭据后返回 1
 	//剧评的一页，18 版新增，可为 NULL。szKey 为 SOURCEINFO 的 pReview；szFrom 为空字符串表示第一页，否则为上一页写入 szNext 的内容。szNext（长度 SOURCE_KEYLEN）留空表示没有下一页，*pTotal 为剧评总数，未知时填 0。结果由 pFreeData 释放
 	int (*pReview)(const wchar_t *szKey, const wchar_t *szFrom, PSOURCEREVIEW *ppItem, int *pNum, int *pTotal, wchar_t *szNext, wchar_t *szError);
-	void *aReserve[19];//预留，须为 NULL
+	//网页播放，19 版新增，可为 NULL。pPlay 返回的 bWeb 为 1 时调用，填写播放页的 szUrl、pCookie 和 szDomain，szAgent 可留空。页面须仅含播放器并铺满窗口，进度、音量、清晰度均由页面自身提供
+	int (*pWeb)(const wchar_t *szID, PSOURCEVERIFY pWeb, wchar_t *szError);
+	void *aReserve[18];//预留，须为 NULL
 }SOURCEAPI, *PSOURCEAPI;
 
 typedef const SOURCEAPI *(*SOURCEENTRY)(void);

@@ -6,7 +6,7 @@
 
 | 路径 | 内容 |
 |---|---|
-| [include/source_api.h](include/source_api.h) | 插件接口定义，当前接口版本为 18 |
+| [include/source_api.h](include/source_api.h) | 插件接口定义，当前接口版本为 19 |
 | [doc/插件开发文档.md](doc/插件开发文档.md) | 接口说明、调用流程、版本兼容与故障排查 |
 | [example/playlist](example/playlist) | 示例插件：本地片单，包含搜索、分集与播放 |
 
@@ -25,14 +25,15 @@
 | 16 | v0.1.1 及以上 | 直播、直播页、直播弹幕、视频弹幕 |
 | 17 | v0.2.0 及以上 | 发现页、发布者的作品、播放栏按钮、发送视频弹幕 |
 | 18 | v0.2.2 及以上 | 剧集显示页 2.0、剧评、短剧滑动切换分集、短信登录、加密媒体播放 |
+| 19 | v0.2.3 及以上 | 网页播放、播放栏更换线路、无清晰度的来源 |
 
-TVOD 加载接口版本不高于自身的插件。需要支持 TVOD v0.1.0 的插件，应使用[版本 15 的 `source_api.h`](https://github.com/CyberTvod/TVOD_OpenAPI/blob/b824d913704ee020721685e128f70c7cefb4372c/include/source_api.h) 编译；需要支持 v0.1.1 的，应使用[版本 16 的 `source_api.h`](https://github.com/CyberTvod/TVOD_OpenAPI/blob/4fd29fe426acd71f32959efe055104263dc9e2e3/include/source_api.h) 编译；需要支持 v0.2.0 和 v0.2.1 的，应使用[版本 17 的 `source_api.h`](https://github.com/CyberTvod/TVOD_OpenAPI/blob/397bb74a758f6ca9861484a54fc5200236c8a72e/include/source_api.h) 编译。
+TVOD 加载接口版本不高于自身的插件。需要支持 TVOD v0.1.0 的插件，应使用[版本 15 的 `source_api.h`](https://github.com/CyberTvod/TVOD_OpenAPI/blob/b824d913704ee020721685e128f70c7cefb4372c/include/source_api.h) 编译；需要支持 v0.1.1 的，应使用[版本 16 的 `source_api.h`](https://github.com/CyberTvod/TVOD_OpenAPI/blob/4fd29fe426acd71f32959efe055104263dc9e2e3/include/source_api.h) 编译；需要支持 v0.2.0 和 v0.2.1 的，应使用[版本 17 的 `source_api.h`](https://github.com/CyberTvod/TVOD_OpenAPI/blob/397bb74a758f6ca9861484a54fc5200236c8a72e/include/source_api.h) 编译；需要支持 v0.2.2 的，应使用[版本 18 的 `source_api.h`](https://github.com/CyberTvod/TVOD_OpenAPI/blob/7173beabfe6c6def916eba6777d902eb4b02ab84/include/source_api.h) 编译。
 
 ## 快速开始
 
 1. 安装 Visual Studio 的 C++ 桌面开发组件。
 2. 运行 `example\playlist\build.bat`，生成 `playlist.dll`。
-3. 将 `playlist.dll` 复制到 TVOD（v0.2.2 或更高版本）程序目录的 `plugins` 文件夹，重新启动 TVOD。
+3. 将 `playlist.dll` 复制到 TVOD（v0.2.3 或更高版本）程序目录的 `plugins` 文件夹，重新启动 TVOD。
 
 片单文件的格式与使用方法见[插件开发文档](doc/插件开发文档.md)。
 
