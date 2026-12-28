@@ -13,7 +13,7 @@
 //3. 新增字段为 0 时，主程序的行为须与新增之前一致
 //4. 每次新增后 SOURCE_VERSION 加 1
 //************************************************************************************************//
-#define SOURCE_VERSION 19
+#define SOURCE_VERSION 20
 #define SOURCE_ENTRY "source_api"
 
 #define SOURCE_TITLELEN 128
@@ -144,7 +144,8 @@ typedef struct _EO_SOURCEPLAY
 	SOURCEFORMAT aFormat[MAX_SOURCEFORMAT];//该分集的全部清晰度
 	int nFormatNum;
 	int bLiveEnd;//16 版新增：pPlay 返回 0 时有效，1 表示直播已结束，主程序不再重新连接；0 表示暂时失败，主程序将继续重试
-	int bWeb;//19 版新增：1 表示该分集只能由网站自己的网页播放器播放，主程序调用 pWeb 获取网页并在播放区内显示，忽略其余字段。不用于直播。须为 0 或 1
+	int bWeb;//19 版新增：1 表示该分集只能由网站自己的网页播放器播放，主程序调用 pWeb 获取网页并在播放区内显示，网页自带进度和控件，忽略其余字段。不用于直播
+	//20 版新增取值 2：网页负责解密和播放，但由 TVOD 的原生播放栏控制，网页自身的控件隐藏；aFormat、szPreview 等字段仍有效。须为 0、1 或 2
 	char szDecrypt[72];//18 版新增：CENC 内容密钥（小写 hex），空表示未加密；主程序以 mpv 的 decryption_key 解密
 	long long aReserve[6];//预留，须为 0
 }SOURCEPLAY, *PSOURCEPLAY;
@@ -249,7 +250,12 @@ typedef struct _EO_SOURCEVERIFY
 	char *pCookie;//页面所需的 Cookie，UTF-8，格式为 名称=值; 名称=值，由 pFreeData 释放；可为 NULL。仅用于该页面，不会保存
 	wchar_t szDomain[SOURCE_NAMELEN];//Cookie 所属的域名，例如 .example.com
 	wchar_t szAgent[256];//User-Agent；空字符串表示使用默认值
-	long long aReserve[16];//预留，须为 0
+	//20 版新增，仅用于 bWeb 为 2 的 pWeb：切换清晰度的脚本，由插件长期持有，主程序不释放；NULL 表示不能切换。在页面自身的脚本之前执行，须提供
+	//TVOD.quality()：返回当前账号可选的清晰度 [{name:'1080P',on:true},...]，按显示次序排列，on 为正在播放的一档；尚未取得时返回空数组
+	//TVOD.pick(name)：切换至该清晰度
+	//TVOD.audio()、TVOD.sound(name)：音轨，可不提供，两项须同时提供。返回值和用法与以上两项相同，不止一条时主程序显示「音轨」按钮。切换须立即生效，不得等已缓冲的声音放完
+	const wchar_t *pScript;
+	long long aReserve[15];//预留，须为 0
 }SOURCEVERIFY, *PSOURCEVERIFY;
 
 //剧评，18 版新增
@@ -322,7 +328,8 @@ typedef struct _EO_SOURCEAPI
 	int (*pReview)(const wchar_t *szKey, const wchar_t *szFrom, PSOURCEREVIEW *ppItem, int *pNum, int *pTotal, wchar_t *szNext, wchar_t *szError);
 	//网页播放，19 版新增，可为 NULL。pPlay 返回的 bWeb 为 1 时调用，填写播放页的 szUrl、pCookie 和 szDomain，szAgent 可留空。页面须仅含播放器并铺满窗口，进度、音量、清晰度均由页面自身提供
 	int (*pWeb)(const wchar_t *szID, PSOURCEVERIFY pWeb, wchar_t *szError);
-	void *aReserve[18];//预留，须为 NULL
+	size_t bSport;//20 版新增：为 1 时 pLiveArea 和 pLiveList 提供的是体育比赛，显示在「体育」页，不显示在「直播」页。须为 0 或 1。早于 20 版的插件亦可填写，旧版主程序忽略该字段，仍显示在「直播」页
+	void *aReserve[17];//预留，须为 NULL
 }SOURCEAPI, *PSOURCEAPI;
 
 typedef const SOURCEAPI *(*SOURCEENTRY)(void);
